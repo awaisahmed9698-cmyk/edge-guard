@@ -5,7 +5,7 @@ Strict TypeScript, Node.js 20+ LTS, ESM security auditing with native Node APIs 
 ## Developer quickstart
 
 ```bash
-npx @awaisahmed9698/edge-guard scan https://example.com --demo
+npx --yes @awaisahmed9698/edge-guard scan https://example.com --demo
 ```
 
 The offline demo completes in about 5 seconds and demonstrates leak radar, BaaS/MCP probing, TLS/header auditing, remediation synthesis, SARIF/reporting, and zero-retention wipe behavior. No target is contacted in demo mode.
