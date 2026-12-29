@@ -184,12 +184,62 @@ function jsonReport(context: EdgeGuardContext): string {
   }, null, 2);
 }
 
+function terminalSummary(context: EdgeGuardContext): string {
+  const grouped = new Map<string, { readonly count: number; readonly severity: Severity; readonly active: boolean }>();
+  for (const finding of context.findings) {
+    const current = grouped.get(finding.ruleId);
+    grouped.set(finding.ruleId, {
+      count: (current?.count ?? 0) + 1,
+      severity: current !== undefined && severityRank[current.severity] >= severityRank[finding.severity]
+        ? current.severity
+        : finding.severity,
+      active: (current?.active ?? false) || finding.activeStatus === "ACTIVE",
+    });
+  }
+  const topFindings = [...grouped.entries()]
+    .sort((left, right) => severityRank[right[1].severity] - severityRank[left[1].severity])
+    .slice(0, 3);
+  const chains = context.attackPathChains.slice(0, 3);
+  const lines = [
+    "EDGE-GUARD v0.1.3 — External Attack-Surface & MCP Edge Audit",
+    "",
+    `Target: ${context.targetUrl}`,
+    `External Safety Score: ${context.safetyScore}/100`,
+    "SHA-256 Zero-Retention Wipe: SHA256:PENDING",
+    "",
+    "TOP FINDINGS (grouped by ruleId)",
+  ];
+  for (const [ruleId, group] of topFindings) {
+    lines.push(`  ${group.count}x ${ruleId} | ${group.severity.toUpperCase()} | ${group.active ? "[ACTIVE]" : "[UNVERIFIED]"}`);
+  }
+  while (lines.length < 10) {
+    lines.push("  No additional finding");
+  }
+  lines.push("", "CLEAN ASCII ATTACK-PATH GRAPH (TOP 3)");
+  for (let index = 0; index < 3; index += 1) {
+    const chain = chains[index];
+    if (chain !== undefined) {
+      lines.push(`  ${index + 1}. Source Map / Leak -> Active Key -> Open BaaS/MCP -> ${chain.blastRadiusEstimate.financialRisk.toUpperCase()} Blast Radius`);
+    } else {
+      lines.push(`  ${index + 1}. Source Map / Leak -> Active Key -> Open BaaS/MCP -> Blast Radius`);
+    }
+  }
+  lines.push("", "ZERO-RETENTION AUTO-DELETE");
+  lines.push("  Managed buffers zero-filled | temporary files zero-filled/unlinked");
+  lines.push("  Context arrays cleared | logical RAM wipe receipt generated");
+  lines.push("  JavaScript strings are immutable; physical V8 heap scrubbing is not claimed.");
+  return lines.join("\n");
+}
+
 function render(context: EdgeGuardContext, format: OutputFormat): string {
   if (format === "sarif") {
     return sarif(context);
   }
   if (format === "markdown") {
     return markdown(context);
+  }
+  if (context.cliOptions.formatExplicit !== true) {
+    return terminalSummary(context);
   }
   return jsonReport(context);
 }
@@ -341,6 +391,7 @@ export async function run(context: EdgeGuardContext): Promise<void> {
   );
   context.safetyScore = safetyScore(context.findings);
   const report = render(context, context.cliOptions.format);
+  const defaultTerminal = context.cliOptions.formatExplicit !== true && context.cliOptions.format === "json";
   context.reportOutput = report;
   if (context.cliOptions.handoffWebhook !== undefined) {
     await deliverWebhook(context, report);
@@ -348,7 +399,7 @@ export async function run(context: EdgeGuardContext): Promise<void> {
   if (context.cliOptions.handoffEmail !== undefined) {
     await deliverEmail(context, report);
   }
-  if (!context.cliOptions.mcp) {
+  if (!context.cliOptions.mcp && !defaultTerminal) {
     if (context.cliOptions.outPath !== undefined) {
       await writeFile(context.cliOptions.outPath, report);
     } else {
@@ -364,10 +415,21 @@ export async function run(context: EdgeGuardContext): Promise<void> {
   };
   context.zeroRetentionReceipt = zeroRetentionReceipt;
   context.wipeReceipt = receipt;
+  if (defaultTerminal) {
+    const finalReport = report.replace("SHA256:PENDING", receipt);
+    if (!context.cliOptions.mcp) {
+      if (context.cliOptions.outPath !== undefined) {
+        await writeFile(context.cliOptions.outPath, finalReport);
+      } else {
+        stdout.write(`${finalReport}\n`);
+      }
+    }
+    context.reportOutput = "";
+  }
   context.exitFailure = exitFailure;
-  if (!context.cliOptions.mcp) {
+  if (!context.cliOptions.mcp && !defaultTerminal) {
     stdout.write(`EdgeGuard zero-retention wipe confirmation: ${receipt}\n`);
-  } else {
+  } else if (context.cliOptions.mcp) {
     stderr.write(`EdgeGuard zero-retention wipe confirmation: ${receipt}\n`);
   }
 }

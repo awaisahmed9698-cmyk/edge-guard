@@ -4,6 +4,7 @@ export type OutputFormat = "json" | "sarif" | "markdown";
 export interface CliOptions {
   readonly demo: boolean;
   readonly format: OutputFormat;
+  readonly formatExplicit?: boolean;
   readonly outPath?: string;
   readonly failOn: Severity;
   readonly handoffEmail?: string;

@@ -45,6 +45,7 @@ function parseArgs(argv: readonly string[]): { readonly url?: string; readonly o
   let url: string | undefined;
   let demo = false;
   let format: OutputFormat = "json";
+  let formatExplicit = false;
   let outPath: string | undefined;
   let failOn: Severity = "high";
   let handoffEmail: string | undefined;
@@ -67,6 +68,7 @@ function parseArgs(argv: readonly string[]): { readonly url?: string; readonly o
     }
     if (arg === "--format") {
       format = parseFormat(argv[++index] ?? "");
+      formatExplicit = true;
       continue;
     }
     if (arg === "--out") {
@@ -102,7 +104,7 @@ function parseArgs(argv: readonly string[]): { readonly url?: string; readonly o
   }
   return {
     url,
-    options: { demo, format, outPath, failOn, handoffEmail, handoffWebhook, autoDelete, mcp },
+    options: { demo, format, formatExplicit, outPath, failOn, handoffEmail, handoffWebhook, autoDelete, mcp },
   };
 }
 
@@ -294,6 +296,7 @@ async function handleRpc(request: JsonRpcRequest): Promise<object> {
     const context = await scan(params.arguments.url, {
       demo: params.arguments.demo === true,
       format: "json",
+      formatExplicit: true,
       failOn: "high",
       autoDelete: true,
       mcp: true,
