@@ -1,5 +1,7 @@
 # EdgeGuard
 
+[![Listed in ToolIndex](https://toolindex.org/badges/edge-guard-757b2183.svg)](https://toolindex.org/tools/edge-guard-757b2183/)
+
 Strict TypeScript, Node.js 20+ LTS, ESM security auditing with native Node APIs and zero runtime dependencies.
 
 ## Developer quickstart
