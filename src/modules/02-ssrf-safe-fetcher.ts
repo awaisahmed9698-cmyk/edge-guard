@@ -146,7 +146,17 @@ function createPinnedDispatcher(pinned: LookupResult): Dispatcher {
             method: options.method,
             path: options.path,
             servername: origin.hostname,
-            lookup: (_hostname, _options, callback) => callback(null, pinned.address, pinned.family),
+            lookup: (_hostname, options, callback) => {
+              if (options.all === true) {
+                const allCallback = callback as (
+                  error: NodeJS.ErrnoException | null,
+                  addresses: readonly LookupResult[],
+                ) => void;
+                allCallback(null, [{ address: pinned.address, family: pinned.family }]);
+                return;
+              }
+              callback(null, pinned.address, pinned.family);
+            },
           })
         : httpRequest({
             protocol: origin.protocol,
@@ -154,7 +164,17 @@ function createPinnedDispatcher(pinned: LookupResult): Dispatcher {
             port: origin.port || undefined,
             method: options.method,
             path: options.path,
-            lookup: (_hostname, _options, callback) => callback(null, pinned.address, pinned.family),
+            lookup: (_hostname, options, callback) => {
+              if (options.all === true) {
+                const allCallback = callback as (
+                  error: NodeJS.ErrnoException | null,
+                  addresses: readonly LookupResult[],
+                ) => void;
+                allCallback(null, [{ address: pinned.address, family: pinned.family }]);
+                return;
+              }
+              callback(null, pinned.address, pinned.family);
+            },
           });
 
       const headers = options.headers;
@@ -162,7 +182,13 @@ function createPinnedDispatcher(pinned: LookupResult): Dispatcher {
         request.setHeader(headers[index] ?? "", headers[index + 1] ?? "");
       }
 
-      request.once("error", (error) => handler.onError(error));
+      request.once("error", (error) => {
+        if (typeof handler.onError === "function") {
+          handler.onError(error);
+          return;
+        }
+        handler.onHeaders(0, [], () => undefined, "");
+      });
       request.once("response", (response: IncomingMessage) => {
         const rawHeaders = response.rawHeaders.map((header) => Buffer.from(header));
         handler.onHeaders(response.statusCode ?? 0, rawHeaders, () => undefined, response.statusMessage ?? "");
@@ -233,7 +259,7 @@ async function fetchResource(
     for (const address of addresses) {
       assertSafeAddress(address.address);
     }
-    const pinned = addresses[0];
+    const pinned = addresses.find((address) => address.family === 4) ?? addresses[0];
     if (pinned === undefined) {
       throw new Error(`No address resolved for ${target.hostname}`);
     }
