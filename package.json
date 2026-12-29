@@ -1,0 +1,19 @@
+{
+  "name": "edge-guard",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "BSL-1.1",
+  "bin": {
+    "edge-guard": "./dist/modules/01-cli-mcp-entry.js"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "postbuild": "node -e \"const fs=require('node:fs');fs.cpSync('dist/src/modules','dist/modules',{recursive:true});fs.cpSync('dist/src/types','dist/types',{recursive:true});\"",
+    "test": "npm run build && node --test dist/tests/index.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "typescript": "^5.7.0"
+  }
+}

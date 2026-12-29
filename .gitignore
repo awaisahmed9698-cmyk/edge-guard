@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.*
+*.tmp
+*.temp
+*.out
+edge-guard-*.json
+edge-guard-*.sarif
+edge-guard-*.md
+scan-artifacts/
+tmp/
