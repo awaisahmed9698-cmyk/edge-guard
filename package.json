@@ -1,11 +1,17 @@
 {
-  "name": "edge-guard",
+  "name": "@awaisahmed9698/edge-guard",
   "version": "0.1.0",
   "type": "module",
   "license": "BSL-1.1",
   "bin": {
     "edge-guard": "./dist/modules/01-cli-mcp-entry.js"
   },
+  "files": [
+    "dist",
+    "README.md",
+    "ENTERPRISE.md",
+    "LICENSE"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.json",

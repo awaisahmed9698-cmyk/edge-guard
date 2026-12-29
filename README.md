@@ -5,7 +5,7 @@ Strict TypeScript, Node.js 20+ LTS, ESM security auditing with native Node APIs 
 ## Developer quickstart
 
 ```bash
-npx edge-guard scan https://example.com --demo
+npx @awaisahmed9698/edge-guard scan https://example.com --demo
 ```
 
 The offline demo completes in about 5 seconds and demonstrates leak radar, BaaS/MCP probing, TLS/header auditing, remediation synthesis, SARIF/reporting, and zero-retention wipe behavior. No target is contacted in demo mode.
@@ -53,13 +53,13 @@ EDGE-GUARD pairs with **SAFE-PATCH** through SARIF v2.1.0:
 - The shared SARIF result properties carry original rule IDs, active status, blast radius, financial risk, and remediation code.
 
 ```bash
-npx edge-guard scan https://example.com --format sarif --out edge-guard.sarif
+npx @awaisahmed9698/edge-guard scan https://example.com --format sarif --out edge-guard.sarif
 ```
 
 ## CLI
 
 ```bash
-npx edge-guard scan <url> [--demo] [--format json|sarif|markdown]
+npx @awaisahmed9698/edge-guard scan <url> [--demo] [--format json|sarif|markdown]
   [--out <path>] [--fail-on low|medium|high|critical]
   [--handoff-email <email>] [--handoff-webhook <url>]
   [--auto-delete=true|false] [--mcp]
