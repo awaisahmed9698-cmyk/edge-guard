@@ -110,3 +110,41 @@ Verified staging results:
 ### Unit tests
 
 `npm test` passed `7/7` tests with 0 failures.
+
+## End-to-End Self-Audit & Live Attack-Surface Benchmark (v0.1.3)
+
+This report records the verified v0.1.3 self-audit and isolated external attack-surface benchmark executed on 2026-12-29.
+
+### 8-module health and self-security
+
+- 8/8 locked module files existed: `01-cli-mcp-entry.ts` through `08-sarif-report-exporter.ts`.
+- Module 01 is the required entry/runtime loader; it dynamically loads the runner modules and calls each runner with the shared `EdgeGuardContext`.
+- Modules 02–08 had zero static direct cross-module imports and communicated through `EdgeGuardContext`; module 02 supplied the fetcher used by 03–08.
+- Static scans found zero `any` types, zero `@ts-ignore`/`@ts-expect-error`, zero `eval()`/`new Function()`, zero shell-execution APIs, and zero hardcoded real secrets. Synthetic demo credentials remained synthetic.
+- `npm audit` reported 0 vulnerabilities.
+- `npm run typecheck` passed.
+- `npm run build` passed.
+- `npm test` passed 7/7 tests with 0 failures.
+- Module 02's address guard blocked `127.0.0.1`, `127.255.255.255`, `::1`, IPv4-mapped loopback, `169.254.169.254`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and IPv6 private/link-local ranges in the unit test.
+
+### Isolated external attack-surface benchmark
+
+The isolated context harness invoked modules 03–08 through `EdgeGuardContext` against a synthetic `.invalid` external target. It did not alter production CLI flags and did not bypass module 02's SSRF protection. The target fixture exposed:
+
+- A `.js.map` source map containing synthetic Anthropic, Stripe, AWS, and Supabase service-role JWT credentials plus `https://staging-api.example.invalid`.
+- Unauthenticated Supabase REST schema/root, `profiles` and `users` rows, and GraphQL introspection at `/graphql`, `/api/graphql`, and `/v1/graphql`.
+- `/mcp`, `/.well-known/mcp.json`, and `/.well-known/agent.json` with unauthenticated `exec`/`write_file`, hidden prompt-injection text, and zero-width Unicode obfuscation.
+- Public `/.env`, missing HSTS/CSP, wildcard CORS `*`, and an unverified certificate expiration for the `.invalid` target.
+
+Before zero-retention wipe, the harness recorded:
+
+- 30 findings: 23 ACTIVE, 2 REVOKED, and 5 UNVERIFIED.
+- Exact source-map key tagging: Anthropic ACTIVE, Stripe REVOKED, AWS UNVERIFIED, and Supabase service-role JWT ACTIVE. The source map was scanned twice because it was supplied both initially and through the app.js sourceMappingURL, so credential/shadow findings appeared twice.
+- Exact finding rules: 8 `VIBE-LEAK-001`, 2 `VIBE-SHADOW-001`, 1 `BAAS-SUPABASE-001`, 2 `BAAS-SUPABASE-002`, 3 `BAAS-GRAPHQL-001`, 3 `MCP-PRIVILEGED-001` (two `/mcp` exec/write_file plus one `/.well-known/mcp.json` exec), 4 `MCP-INJECTION-001` (raw/nested mcp.json and raw/nested agent.json), 2 `MCP-ZERO-WIDTH-001`, 1 `TLS-FILE-001`, 1 `TLS-HEADER-001`, 1 `TLS-HEADER-002`, 1 `TLS-CORS-001`, and 1 `TLS-CERT-001`.
+- 30 Attack-Path Graph chains, each with discovery/exploitation/impact edges.
+- Blast-Radius estimates: 16 critical, 9 high, and 5 medium financial-risk findings, with customer-data/credential/privileged-capability scope for critical findings.
+- SARIF v2.1.0 with schema `https://json.schemastore.org/sarif-2.1.0.json`, 30 results, and SAFE-PATCH-compatible rule IDs `OWASP-A02:2021`, `OWASP-A01:2021`, `MCP-003`, `MCP-001`, `MCP-002`, and `OWASP-A05:2021`.
+- Managed resource buffers verified all bytes were `0x00`; the temporary wipe target was zero-filled, unlinked, and absent.
+- SHA-256 zero-retention receipt: `SHA256:d6719c84f3055686b0cfd5459d839320623e13f76484fe80dd806ef3d27dec36|ZEROED_FILE:015275e61fa0d0751c1d9f45541c7804c895404455470710ade3786f282f2da0`.
+
+The isolated benchmark directory was permanently deleted after the run. No real secrets or local machine paths are included in this report.
