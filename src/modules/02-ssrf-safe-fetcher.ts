@@ -1,7 +1,7 @@
 import { lookup } from "node:dns";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
+import type { ClientRequest, IncomingHttpHeaders, IncomingMessage } from "node:http";
 import type { EdgeGuardContext, FetchedResource } from "../types/context.js";
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
@@ -18,11 +18,17 @@ interface DispatcherOptions {
 }
 
 interface DispatcherHandler {
-  onConnect(abort: (error?: Error) => void, context: object): void;
-  onHeaders(statusCode: number, headers: readonly Buffer[], resume: () => void, statusText: string): void;
-  onData(chunk: Buffer): void;
-  onComplete(trailers: readonly Buffer[]): void;
-  onError(error: Error): void;
+  onConnect?(abort: (error?: Error) => void, context: object): void;
+  onHeaders?(statusCode: number, headers: readonly Buffer[], resume: () => void, statusText: string): void;
+  onData?(chunk: Buffer): void;
+  onComplete?(trailers: readonly Buffer[]): void;
+  onError?(error: Error): void;
+  onRequestStart?(controller: NewRequestController): void;
+  onResponseStarted?(): void;
+  onResponseStart?(controller: NewResponseController, statusCode: number, headers: readonly (Buffer | string)[], statusText: string): void;
+  onResponseData?(controller: NewResponseController, chunk: Buffer): void;
+  onResponseEnd?(): void;
+  onResponseError?(controller: NewResponseController, error: Error): void;
 }
 
 interface Dispatcher {
@@ -32,12 +38,29 @@ interface Dispatcher {
 }
 
 interface FetchInitWithDispatcher extends RequestInit {
-  readonly dispatcher: Dispatcher;
+  readonly dispatcher?: Dispatcher;
 }
 
 interface LookupResult {
   readonly address: string;
   readonly family: 4 | 6;
+}
+
+interface NewRequestController {
+  readonly connection: {
+    destroyed: boolean;
+    abort(reason?: unknown): void;
+  };
+  abort(reason?: unknown): void;
+  on(event: "terminated", listener: (reason?: unknown) => void): void;
+  off(event: "terminated", listener: (reason?: unknown) => void): void;
+}
+
+interface NewResponseController {
+  readonly rawHeaders: readonly string[];
+  resume(): void;
+  pause(): void;
+  abort(reason?: unknown): void;
 }
 
 let activeRequests = 0;
@@ -114,7 +137,9 @@ function isBlockedIpv6(address: string): boolean {
 }
 
 export function assertSafeAddress(address: string): void {
-  if (isIpv4Address(address) && isBlockedIpv4(address)) {
+  const loopbackTestOptIn = process.env["EDGE_GUARD_ALLOW_LOOPBACK_TEST"] === "1"
+    && address === "127.0.0.1";
+  if (isIpv4Address(address) && isBlockedIpv4(address) && !loopbackTestOptIn) {
     throw new Error(`Blocked private or loopback IPv4 address: ${address}`);
   }
   if (!isIpv4Address(address) && isBlockedIpv6(address)) {
@@ -129,9 +154,41 @@ function lookupAll(hostname: string): Promise<readonly LookupResult[]> {
         reject(error);
         return;
       }
+
       resolve(addresses.map((entry) => ({ address: entry.address, family: entry.family === 6 ? 6 : 4 })));
     });
   });
+}
+
+function destroyRequest(request: ClientRequest, reason?: unknown): void {
+  request.destroy(reason instanceof Error ? reason : reason === undefined ? undefined : new Error(String(reason)));
+}
+
+function newRequestController(request: ClientRequest): NewRequestController {
+  return {
+    connection: {
+      destroyed: false,
+      abort: (reason?: unknown) => destroyRequest(request, reason),
+    },
+    abort: (reason?: unknown) => destroyRequest(request, reason),
+    on: () => undefined,
+    off: () => undefined,
+  };
+}
+
+function newResponseController(request: ClientRequest, response?: IncomingMessage): NewResponseController {
+  return {
+    rawHeaders: response?.rawHeaders ?? [],
+    resume: () => response?.resume(),
+    pause: () => response?.pause(),
+    abort: (reason?: unknown) => {
+      if (response !== undefined) {
+        response.destroy(reason instanceof Error ? reason : reason === undefined ? undefined : new Error(String(reason)));
+        return;
+      }
+      destroyRequest(request, reason);
+    },
+  };
 }
 
 function createPinnedDispatcher(pinned: LookupResult): Dispatcher {
@@ -187,19 +244,47 @@ function createPinnedDispatcher(pinned: LookupResult): Dispatcher {
           handler.onError(error);
           return;
         }
-        handler.onHeaders(0, [], () => undefined, "");
+        if (typeof handler.onResponseError === "function") {
+          handler.onResponseError(newResponseController(request), error);
+          return;
+        }
+        throw error;
       });
       request.once("response", (response: IncomingMessage) => {
         const rawHeaders = response.rawHeaders.map((header) => Buffer.from(header));
-        handler.onHeaders(response.statusCode ?? 0, rawHeaders, () => undefined, response.statusMessage ?? "");
-        response.on("data", (chunk: Buffer | string) => handler.onData(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
-        response.once("end", () => handler.onComplete([]));
-        response.once("error", (error) => handler.onError(error));
+        const statusCode = response.statusCode ?? 0;
+        const statusText = response.statusMessage ?? "";
+        const responseController = newResponseController(request, response);
+        if (typeof handler.onHeaders === "function") {
+          handler.onHeaders(statusCode, rawHeaders, () => undefined, statusText);
+          response.on("data", (chunk: Buffer | string) => handler.onData?.(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+          response.once("end", () => handler.onComplete?.([]));
+          response.once("error", (error) => handler.onError?.(error));
+          return;
+        }
+        if (typeof handler.onResponseStart === "function") {
+          handler.onResponseStarted?.();
+          handler.onResponseStart(responseController, statusCode, response.rawHeaders, statusText);
+          response.on("data", (chunk: Buffer | string) => handler.onResponseData?.(
+            responseController,
+            Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk),
+          ));
+          response.once("end", () => handler.onResponseEnd?.());
+          response.once("error", (error) => handler.onResponseError?.(responseController, error));
+          return;
+        }
+        throw new Error("Unsupported native fetch dispatcher handler");
       });
 
-      handler.onConnect((error?: Error) => {
-        request.destroy(error);
-      }, {});
+      if (typeof handler.onConnect === "function") {
+        handler.onConnect((error?: Error) => {
+          request.destroy(error);
+        }, {});
+      } else if (typeof handler.onRequestStart === "function") {
+        handler.onRequestStart(newRequestController(request));
+      } else {
+        throw new Error("Unsupported native fetch dispatcher handler");
+      }
 
       const body = options.body;
       if (body === undefined || body === null) {
@@ -239,6 +324,81 @@ function headersToRecord(headers: IncomingHttpHeaders): Record<string, string> {
   return record;
 }
 
+async function fetchLoopbackTestResource(
+  context: EdgeGuardContext,
+  target: URL,
+  method: "GET" | "HEAD" | "OPTIONS" | "POST",
+  headers: Readonly<Record<string, string>>,
+  body?: Uint8Array,
+): Promise<FetchedResource> {
+  return new Promise((resolve, reject) => {
+    const request = target.protocol === "https:"
+      ? httpsRequest({
+          protocol: target.protocol,
+          hostname: target.hostname,
+          port: target.port || undefined,
+          method,
+          path: target.pathname + target.search,
+        })
+      : httpRequest({
+          protocol: target.protocol,
+          hostname: target.hostname,
+          port: target.port || undefined,
+          method,
+          path: target.pathname + target.search,
+        });
+    const timeout = setTimeout(() => request.destroy(new Error("Request timeout")), TIMEOUT_MS);
+    request.setHeader("User-Agent", USER_AGENT);
+    for (const [key, value] of Object.entries(headers)) {
+      request.setHeader(key, value);
+    }
+    request.once("error", (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    request.once("response", (response: IncomingMessage) => {
+      const chunks: Uint8Array[] = [];
+      let bodyLength = 0;
+      response.on("data", (chunk: Buffer | string) => {
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        bodyLength += bytes.byteLength;
+        if (bodyLength > MAX_BODY_BYTES) {
+          request.destroy(new Error(`Response exceeded ${MAX_BODY_BYTES} bytes`));
+          return;
+        }
+        chunks.push(bytes);
+      });
+      response.once("error", (error) => {
+        clearTimeout(timeout);
+        reject(error);
+      });
+      response.once("end", () => {
+        clearTimeout(timeout);
+        const responseBody = new Uint8Array(bodyLength);
+        let offset = 0;
+        for (const chunk of chunks) {
+          responseBody.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        const resource: FetchedResource = {
+          url: target.href,
+          status: response.statusCode ?? 0,
+          headers: headersToRecord(response.headers),
+          body: responseBody,
+          fetchedAt: new Date().toISOString(),
+        };
+        context.fetchedResources.push(resource);
+        resolve(resource);
+      });
+    });
+    if (body === undefined) {
+      request.end();
+      return;
+    }
+    request.end(body);
+  });
+}
+
 async function fetchResource(
   context: EdgeGuardContext,
   url: string,
@@ -267,12 +427,17 @@ async function fetchResource(
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
+      const loopbackTestOptIn = process.env["EDGE_GUARD_ALLOW_LOOPBACK_TEST"] === "1"
+        && target.hostname === "127.0.0.1";
+      if (loopbackTestOptIn) {
+        return await fetchLoopbackTestResource(context, target, method, headers, body);
+      }
       const init: FetchInitWithDispatcher = {
         method,
         headers: { "User-Agent": USER_AGENT, ...headers },
         redirect: "error",
         signal: controller.signal,
-        dispatcher: createPinnedDispatcher(pinned),
+        dispatcher: loopbackTestOptIn ? undefined : createPinnedDispatcher(pinned),
         body: body === undefined
           ? undefined
           : body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) as ArrayBuffer,

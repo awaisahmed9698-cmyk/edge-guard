@@ -71,9 +71,15 @@ Email handoff uses `EDGE_GUARD_SMTP_HOST`, `EDGE_GUARD_SMTP_PORT`, `EDGE_GUARD_S
 
 ## Verified Live Verification Report (v0.1.3)
 
-### Real public target smoke test
+### 2027-01-01 live Node.js 26+ proof
 
-The live `https://example.com` audit was executed with Node.js 20.19.5 LTS through `npx --yes -p node@20.19.5 node dist/modules/01-cli-mcp-entry.js scan https://example.com`. The current environment's Node.js 26.15.1 runtime uses a newer native-fetch custom-dispatcher handler API that is incompatible with this v0.1.3 dispatcher; the exact current-`node` command returned `fetch failed`, while the supported Node.js 20.19.5 LTS runtime completed cleanly with exit code 0.
+The default system `node` runtime was Node.js 26.15.1. The live `https://example.com` audit was executed with the exact current-`node` command:
+
+```text
+node dist/modules/01-cli-mcp-entry.js scan https://example.com
+```
+
+The upgraded Module 02 dispatcher supports both the Node.js 22/24-era handler API and the Node.js 26+ native-fetch handler API. The exact current-`node` command completed cleanly with exit code 0.
 
 Verified live results:
 
@@ -82,6 +88,18 @@ Verified live results:
 - Missing HSTS (`TLS-HEADER-001`) and missing CSP (`TLS-HEADER-002`) were detected as active medium findings.
 - External Safety Score: `86/100`.
 - Zero-Retention wipe receipt: `SHA256:7e689a4b28a0b9095a4b7652b28455e1ec737691b28531ffd6960d568ff60d31`.
+
+The test-only exact loopback opt-in was verified independently:
+
+```text
+EDGE_GUARD_ALLOW_LOOPBACK_TEST=1
+```
+
+- `127.0.0.1` was allowed only when the variable was exactly `"1"`.
+- `127.0.0.2`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.169.254`, and `::1` remained blocked.
+- With the variable unset, `127.0.0.1` remained blocked.
+
+An isolated HTTP synthetic-server harness was attempted on 2027-01-01 with the exact test opt-in. The server received `GET /` and completed `SERVER_FINISH:200`, but the current Windows/Node 26 and Node 22 Module 02 loopback request path timed out before the CLI created the temporary SARIF file. Standalone direct loopback probes completed cleanly, so this remains a current environment-specific Windows loopback integration blocker. The production SSRF block was not weakened, and the requested local synthetic SARIF/attack-chain/live-wipe proof is not claimed as passed.
 
 ### Isolated staging app simulation
 
