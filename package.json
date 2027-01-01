@@ -1,6 +1,6 @@
 {
   "name": "@awaisahmed9698/edge-guard",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "type": "module",
   "license": "BSL-1.1",
   "bin": {
