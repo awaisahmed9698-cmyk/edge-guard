@@ -103,11 +103,21 @@ function isInRange(address: string, start: string, end: string): boolean {
 }
 
 function isBlockedIpv4(address: string): boolean {
-  return isInRange(address, "127.0.0.0", "127.255.255.255")
+  return isInRange(address, "0.0.0.0", "0.255.255.255")
     || isInRange(address, "10.0.0.0", "10.255.255.255")
+    || isInRange(address, "100.64.0.0", "100.127.255.255")
+    || isInRange(address, "127.0.0.0", "127.255.255.255")
+    || isInRange(address, "169.254.0.0", "169.254.255.255")
     || isInRange(address, "172.16.0.0", "172.31.255.255")
+    || isInRange(address, "192.0.0.0", "192.0.0.255")
+    || isInRange(address, "192.0.2.0", "192.0.2.255")
+    || isInRange(address, "192.88.99.0", "192.88.99.255")
     || isInRange(address, "192.168.0.0", "192.168.255.255")
-    || address === "169.254.169.254";
+    || isInRange(address, "198.18.0.0", "198.19.255.255")
+    || isInRange(address, "198.51.100.0", "198.51.100.255")
+    || isInRange(address, "203.0.113.0", "203.0.113.255")
+    || isInRange(address, "224.0.0.0", "239.255.255.255")
+    || isInRange(address, "240.0.0.0", "255.255.255.255");
 }
 
 function isBlockedIpv6(address: string): boolean {
@@ -127,13 +137,32 @@ function isBlockedIpv6(address: string): boolean {
       }
     }
   }
-  return normalized === "::1"
+  const secondHextet = normalized.split(":")[1] ?? "";
+  const secondValue = secondHextet === "" ? 0 : Number.parseInt(secondHextet, 16);
+  const secondIsSpecial = Number.isInteger(secondValue) && secondValue <= 0x01ff;
+  return normalized === "::"
+    || normalized === "::1"
+    || normalized.startsWith("::")
     || normalized.startsWith("fc")
     || normalized.startsWith("fd")
     || normalized.startsWith("fe8")
     || normalized.startsWith("fe9")
     || normalized.startsWith("fea")
-    || normalized.startsWith("feb");
+    || normalized.startsWith("feb")
+    || normalized.startsWith("fec")
+    || normalized.startsWith("fed")
+    || normalized.startsWith("fee")
+    || normalized.startsWith("fef")
+    || normalized.startsWith("ff")
+    || normalized.startsWith("64:ff9b:")
+    || normalized.startsWith("100::")
+    || normalized.startsWith("2002:")
+    || normalized.startsWith("5f00:")
+    || normalized.startsWith("2001:db8:")
+    || normalized.startsWith("2001:10:")
+    || normalized.startsWith("2001:20:")
+    || (normalized.startsWith("2001:") && secondIsSpecial)
+    || (normalized.startsWith("3fff:") && Number.isInteger(secondValue) && secondValue <= 0x0fff);
 }
 
 export function assertSafeAddress(address: string): void {
@@ -487,5 +516,19 @@ async function fetchResource(
 
 export async function run(context: EdgeGuardContext): Promise<void> {
   context.fetchResource = (url, method, headers, body) => fetchResource(context, url, method, headers, body);
+  context.resolvePinnedAddress = async (hostname) => {
+    const addresses = await lookupAll(hostname);
+    if (addresses.length === 0) {
+      throw new Error(`No addresses resolved for ${hostname}`);
+    }
+    for (const address of addresses) {
+      assertSafeAddress(address.address);
+    }
+    const pinned = addresses.find((address) => address.family === 4) ?? addresses[0];
+    if (pinned === undefined) {
+      throw new Error(`No address resolved for ${hostname}`);
+    }
+    return pinned.address;
+  };
   await fetchResource(context, context.targetUrl);
 }

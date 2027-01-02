@@ -39,7 +39,7 @@ export interface BlastRadiusEstimate {
 }
 
 export interface SecretCandidate {
-  readonly kind: "openai" | "anthropic" | "google" | "stripe" | "aws" | "supabase";
+  readonly kind: "openai" | "anthropic" | "google" | "stripe" | "aws" | "supabase" | "github" | "supabase_url";
   readonly redactedValue: string;
   readonly sourceUrl: string;
   readonly activeStatus: "ACTIVE" | "REVOKED" | "UNVERIFIED";
@@ -96,6 +96,7 @@ export interface EdgeGuardContext {
     headers?: Readonly<Record<string, string>>,
     body?: Uint8Array,
   ) => Promise<FetchedResource>;
+  resolvePinnedAddress?: (hostname: string) => Promise<string>;
   attackGraph: AttackGraph;
   safetyScore: number;
   zeroRetentionReceipt: ZeroRetentionReceipt;

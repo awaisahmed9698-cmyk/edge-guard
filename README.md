@@ -69,6 +69,39 @@ npx @awaisahmed9698/edge-guard scan <url> [--demo] [--format json|sarif|markdown
 
 Email handoff uses `EDGE_GUARD_SMTP_HOST`, `EDGE_GUARD_SMTP_PORT`, `EDGE_GUARD_SMTP_USER`, `EDGE_GUARD_SMTP_PASS`, `EDGE_GUARD_SMTP_FROM`, and optional `EDGE_GUARD_SMTP_SECURE=true`.
 
+## Verified Live E2E Proof (2027-01-02)
+
+The exact current-`node` local target command used the test-only loopback opt-in:
+
+```powershell
+$env:EDGE_GUARD_ALLOW_LOOPBACK_TEST="1"
+node dist/modules/01-cli-mcp-entry.js scan http://127.0.0.1:<port> --format sarif --out $env:TEMP\eg-live-e2e.sarif
+```
+
+The ephemeral HTTP target served `/`, `/assets/app.js`, `/assets/app.js.map`, and unauthenticated `/mcp` JSON-RPC tool metadata. The local SARIF v2.1.0 export verified:
+
+- `sk-live-...` Stripe live key leakage
+- `ghp_...` GitHub personal access token leakage
+- Supabase project URL and anon JWT leakage
+- Active public `.js.map` source-map exposure
+- Unauthenticated privileged `write_file` MCP tool exposure at `/mcp`
+- Missing `Content-Security-Policy`
+
+The local HTTP target cannot produce a valid HSTS finding: HSTS is enforced only over HTTPS, and the auditor intentionally applies HSTS checking only to HTTPS targets. The local CLI exited `1` because the default `--fail-on high` threshold was exceeded. The local SARIF wipe receipt was:
+
+```text
+SHA256:1c642da56a5d14c60f30133913106d71bba6d0126df9feb7140129f6b4ade95d
+```
+
+The exact public target command completed with External Safety Score `86/100`, missing HSTS (`TLS-HEADER-001`) and missing CSP (`TLS-HEADER-002`) findings, real DNS A-record pinning through Module 02, and:
+
+```text
+node dist/modules/01-cli-mcp-entry.js scan https://example.com
+SHA256:7e689a4b28a0b9095a4b7652b28455e1ec737691b28531ffd6960d568ff60d31
+```
+
+Live `--mcp` JSON-RPC verification sent `initialize` and `tools/call` for `edge_guard_scan` against `https://example.com`. Both responses were valid JSON-RPC `2.0`; `initialize` returned protocol `2024-11-05`, and `tools/call` returned a valid result with an empty text buffer after zero-retention wipe. The MCP-mode wipe receipt was the same public receipt above.
+
 ## Verified Live Verification Report (v0.1.3)
 
 ### 2027-01-01 live Node.js 26+ proof

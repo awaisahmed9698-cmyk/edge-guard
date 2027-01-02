@@ -65,6 +65,10 @@ test("SSRF/DNS rebinding IP blocking rejects loopback, metadata, and private CID
   for (const address of [
     "127.0.0.1",
     "127.255.255.255",
+    "0.0.0.0",
+    "100.64.0.1",
+    "100.127.255.254",
+    "169.254.170.2",
     "169.254.169.254",
     "10.0.0.1",
     "10.255.255.255",
@@ -72,9 +76,22 @@ test("SSRF/DNS rebinding IP blocking rejects loopback, metadata, and private CID
     "172.31.255.254",
     "192.168.0.1",
     "192.168.255.255",
+    "192.88.99.1",
+    "198.18.0.1",
+    "224.0.0.1",
+    "240.0.0.1",
     "::1",
     "::ffff:127.0.0.1",
     "fc00::1",
+    "fe80::1",
+    "ff02::1",
+    "64:ff9b::127.0.0.1",
+    "100::1",
+    "2001:db8::1",
+    "2001::1",
+    "2002::1",
+    "3fff:0::1",
+    "5f00::1",
   ]) {
     assert.throws(() => assertSafeAddress(address), /Blocked/);
   }

@@ -22,21 +22,30 @@ async function probe(context: EdgeGuardContext, url: string): Promise<FetchedRes
   }
 }
 
-function certificateExpiration(hostname: string): Promise<string | undefined> {
+function certificateExpiration(
+  hostname: string,
+  resolvePinnedAddress: ((hostname: string) => Promise<string>) | undefined,
+): Promise<string | undefined> {
   return new Promise((resolve, reject) => {
-    const socket: TLSSocket = connect({
-      host: hostname,
-      port: 443,
-      servername: hostname,
-      rejectUnauthorized: false,
-    });
-    socket.setTimeout(5_000, () => socket.destroy(new Error("TLS timeout")));
-    socket.once("error", (error) => reject(error));
-    socket.once("secureConnect", () => {
-      const certificate = socket.getPeerCertificate();
-      socket.destroy();
-      resolve(certificate.valid_to);
-    });
+    if (resolvePinnedAddress === undefined) {
+      reject(new Error("Pinned DNS resolver is unavailable"));
+      return;
+    }
+    resolvePinnedAddress(hostname).then((pinnedAddress) => {
+      const socket: TLSSocket = connect({
+        host: pinnedAddress,
+        port: 443,
+        servername: hostname,
+        rejectUnauthorized: false,
+      });
+      socket.setTimeout(5_000, () => socket.destroy(new Error("TLS timeout")));
+      socket.once("error", (error) => reject(error));
+      socket.once("secureConnect", () => {
+        const certificate = socket.getPeerCertificate();
+        socket.destroy();
+        resolve(certificate.valid_to);
+      });
+    }).catch(reject);
   });
 }
 
@@ -117,7 +126,7 @@ async function auditCertificate(context: EdgeGuardContext, target: URL): Promise
     return;
   }
   try {
-    const validTo = await certificateExpiration(target.hostname);
+    const validTo = await certificateExpiration(target.hostname, context.resolvePinnedAddress);
     if (validTo === undefined) {
       addFinding(context, {
         severity: "medium",

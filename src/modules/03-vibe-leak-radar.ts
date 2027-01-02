@@ -12,9 +12,11 @@ type Verification = "ACTIVE" | "REVOKED" | "UNVERIFIED";
 const keyPatterns: readonly { readonly kind: KeyKind; readonly label: string; readonly pattern: RegExp }[] = [
   { kind: "anthropic", label: "Anthropic API key", pattern: /sk-ant-[A-Za-z0-9_-]{20,}/g },
   { kind: "stripe", label: "Stripe live secret key", pattern: /sk_live_[A-Za-z0-9]{20,}/g },
+  { kind: "stripe", label: "Stripe live secret key", pattern: /sk-live-[A-Za-z0-9_-]{20,}/g },
   { kind: "google", label: "Google API key", pattern: /AIza[0-9A-Za-z_-]{20,}/g },
   { kind: "aws", label: "AWS access key", pattern: /AKIA[0-9A-Z]{16}/g },
-  { kind: "openai", label: "OpenAI API key", pattern: /sk-(?!ant-)[A-Za-z0-9_-]{20,}/g },
+  { kind: "github", label: "GitHub personal access token", pattern: /ghp_[A-Za-z0-9]{36,}/g },
+  { kind: "openai", label: "OpenAI API key", pattern: /sk-(?!ant-|live-)[A-Za-z0-9_-]{20,}/g },
 ];
 
 function decodeJwtPayload(jwt: string): Record<string, unknown> | undefined {
@@ -89,6 +91,9 @@ async function verify(
     if (match.kind === "aws") {
       return "UNVERIFIED";
     }
+    if (match.kind === "github" || match.kind === "supabase_url") {
+      return "UNVERIFIED";
+    }
     if (match.kind === "openai") {
       const response = await fetchResource("https://api.openai.com/v1/models", "GET", {
         Authorization: `Bearer ${match.value}`,
@@ -134,6 +139,25 @@ async function scanText(
   text: string,
   sourceUrl: string,
 ): Promise<void> {
+  const supabaseUrlPattern = /https:\/\/[A-Za-z0-9-]+\.supabase\.co\b/gi;
+  let supabaseUrlMatch: RegExpExecArray | null;
+  while ((supabaseUrlMatch = supabaseUrlPattern.exec(text)) !== null) {
+    const value = supabaseUrlMatch[0];
+    addFinding(context, {
+      severity: "high",
+      ruleId: "VIBE-LEAK-001",
+      activeStatus: "UNVERIFIED",
+      blastRadius: "Supabase project URL exposed in passive source content",
+      remediation: "Remove the Supabase project URL from client-visible source where unnecessary and restrict project access.",
+      evidence: value,
+    });
+    context.secretCandidates.push({
+      kind: "supabase_url",
+      redactedValue: value,
+      sourceUrl,
+      activeStatus: "UNVERIFIED",
+    });
+  }
   const credentials = extractCredentials(text);
   for (const match of credentials) {
     const activeStatus = await verify(context, match, sourceUrl);
@@ -202,6 +226,16 @@ async function scanResource(
   }
   discovered.add(resource.url);
   const text = decodeBody(resource);
+  if (/\.map(?:\?[^/]*)?$/.test(resource.url)) {
+    addFinding(context, {
+      severity: "high",
+      ruleId: "VIBE-SOURCEMAP-001",
+      activeStatus: "ACTIVE",
+      blastRadius: "Public JavaScript source map exposed",
+      remediation: "Disable production source maps and restrict source-map access.",
+      evidence: resource.url,
+    });
+  }
   await scanText(context, text, resource.url);
 
   if (/\.js(?:\?[^/]*)?$|\.mjs(?:\?[^/]*)?$/.test(resource.url)) {
